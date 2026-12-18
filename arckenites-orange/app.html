@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>document.documentElement.setAttribute('data-theme', localStorage.getItem('ak_theme') || 'dark');</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>App | Arckenites</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<link rel="stylesheet" href="css/style.css?v=25">
+<link rel="stylesheet" href="css/app-launcher.css?v=1">
+</head>
+<body>
+
+<!-- Student layout (same shell as student-dashboard.html). Hidden until the role is verified. -->
+<div class="admin-shell" id="studentLayout" hidden>
+  <aside class="admin-sidebar" id="studentSidebar">
+    <div class="admin-sidebar-brand">
+      <img src="assets/logo-wordmark.png" alt="Arckenites" class="admin-brand-wordmark">
+      <span>Hub</span>
+    </div>
+    <nav class="admin-sidebar-nav" aria-label="Student navigation">
+      <a class="admin-sidebar-link" href="student-dashboard.html"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i><span class="label">Dashboard</span></a>
+      <a class="admin-sidebar-link" data-requires-program href="student-dashboard.html#schedule"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i><span class="label">Class Schedule</span></a>
+      <a class="admin-sidebar-link" data-requires-program href="student-dashboard.html#videos"><i class="fa-solid fa-video" aria-hidden="true"></i><span class="label">Class Videos</span></a>
+      <a class="admin-sidebar-link" data-requires-program href="student-dashboard.html#materials"><i class="fa-solid fa-book-open" aria-hidden="true"></i><span class="label">Study Materials</span></a>
+      <a class="admin-sidebar-link" data-requires-program href="student-dashboard.html#meetings"><i class="fa-solid fa-video" aria-hidden="true"></i><span class="label">Meetings</span></a>
+      <a class="admin-sidebar-link" data-requires-program data-section="interviews" href="student-dashboard.html#interviews" hidden><i class="fa-solid fa-user-tie" aria-hidden="true"></i><span class="label">Interview Schedule</span></a>
+      <a class="admin-sidebar-link" data-requires-program href="student-dashboard.html#support"><i class="fa-solid fa-life-ring" aria-hidden="true"></i><span class="label">Support</span></a>
+      <a class="admin-sidebar-link" data-section="job-applications" href="student-dashboard.html#job-applications" hidden><i class="fa-solid fa-briefcase" aria-hidden="true"></i><span class="label">Job Applications</span></a>
+      <a class="admin-sidebar-link is-active" href="app.html" aria-current="page"><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i><span class="label">App</span></a>
+      <a class="admin-sidebar-link" href="student-dashboard.html#settings"><i class="fa-solid fa-gear" aria-hidden="true"></i><span class="label">Settings</span></a>
+    </nav>
+  </aside>
+  <div class="admin-sidebar-backdrop" id="adminSidebarBackdrop"></div>
+  <div class="admin-shell-main">
+    <header class="admin-topbar">
+      <div class="admin-topbar-left">
+        <button type="button" class="icon-btn admin-mobile-toggle" id="adminMobileToggle" aria-label="Open menu" aria-controls="studentSidebar" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
+      </div>
+      <div class="admin-topbar-actions">
+        <button type="button" class="icon-btn theme-toggle-btn" aria-label="Switch to light theme" title="Switch to light theme"><i class="fa-solid fa-sun"></i></button>
+        <span id="studentAvatarWrap"></span>
+        <button type="button" class="btn btn-primary-outline" data-action="logout">Logout</button>
+      </div>
+    </header>
+    <main class="admin-main" id="studentMain">
+      <div class="admin-page-header command-hero">
+        <div>
+          <span class="command-hero-eyebrow">Arckenites / Learning Hub</span>
+          <h1>App</h1>
+          <p>Access your learning platforms and professional tools.</p>
+        </div>
+      </div>
+      <section aria-label="Applications"><div class="app-grid" id="appGrid"></div></section>
+    </main>
+  </div>
+</div>
+
+<!-- Trainer (role "staff") layout, same top bar as the other trainer pages. -->
+<div id="trainerLayout" hidden>
+  <header class="dashboard-topbar">
+    <a class="navbar-brand" href="staff-dashboard.html">
+      <img src="assets/logo-wordmark.png" alt="Arckenites" class="brand-mark brand-mark--wordmark">
+      <span class="brand-text">Hub</span>
+    </a>
+    <nav class="dashboard-topbar-user" aria-label="Trainer navigation">
+      <button type="button" class="icon-btn theme-toggle-btn" aria-label="Switch to light theme" title="Switch to light theme"><i class="fa-solid fa-sun"></i></button>
+      <a href="app.html" class="btn btn-primary-outline is-active" aria-current="page" style="border-color:var(--primary);"><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i> App</a>
+      <a href="staff-availability.html" class="btn btn-primary-outline"><i class="fa-solid fa-calendar-check"></i> My Availability</a>
+      <a href="staff-support.html" class="btn btn-primary-outline"><i class="fa-solid fa-headset"></i> Support</a>
+      <a href="staff-dashboard.html" class="btn btn-primary-outline"><i class="fa-solid fa-arrow-left"></i> My Batches</a>
+      <button type="button" class="btn btn-primary-outline" data-action="logout">Logout</button>
+    </nav>
+  </header>
+  <main class="dashboard-main app-trainer-main" id="trainerMain">
+    <section class="command-hero"><div class="command-hero-content">
+      <span class="command-hero-eyebrow">Arckenites / Trainer Hub</span>
+      <h1>App</h1>
+      <p>Access your learning platforms and professional tools.</p>
+    </div></section>
+    <section aria-label="Applications"><div class="app-grid" id="appGridTrainer"></div></section>
+  </main>
+</div>
+
+<script src="js/api.js?v=4"></script>
+<script src="js/auth.js?v=9"></script>
+<script src="js/theme.js?v=1"></script>
+<script src="js/app-registry.js?v=1"></script>
+<script src="js/app-launcher.js?v=3"></script>
+</body>
+</html>

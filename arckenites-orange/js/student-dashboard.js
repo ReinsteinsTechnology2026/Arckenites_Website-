@@ -282,6 +282,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     btn.addEventListener('click', () => btn.dataset.panel === 'settings'
       ? StudentSettingsNav.openMenu() : activatePanel(btn.dataset.panel));
   });
+  // app.html's sidebar links back here as student-dashboard.html#<panel>.
+  // "#settings…" is handled by StudentSettingsNav itself. interviews / job-applications are re-checked by
+  // activatePanel (refreshSectionAccess) and fall back to Dashboard when not available. Students without a
+  // program only get the welcome layout, which offers Job Applications (when available) and Settings.
+  {
+    let wanted = '';
+    try { wanted = decodeURIComponent(location.hash.slice(1)); } catch (_) { /* malformed hash: ignore */ }
+    const hasProgram = !!(user.program_name || user.program);
+    if (hasProgram) {
+      if (['overview', 'schedule', 'videos', 'materials', 'meetings', 'interviews', 'support', 'job-applications'].includes(wanted)) activatePanel(wanted);
+    } else if (wanted === 'job-applications' && sectionAccess['job-applications']) {
+      document.getElementById('simpleJobsBtn').click();
+    }
+  }
   const loadInterviews = async () => {
     const body = document.getElementById('studentInterviewsBody');
     body.className = 'admin-panel-empty';

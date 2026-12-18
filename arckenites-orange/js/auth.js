@@ -244,6 +244,29 @@ const ArckAuth = {
     return user;
   },
 
+  /**
+   * For a page shared by several roles (e.g. app.html). Does NOT change
+   * requireRole: it only admits a user whose role is in the allowed list,
+   * then delegates to requireRole(user.role) so every existing check
+   * (must_change_password, student profile completion, session refresh)
+   * still runs in one place. Any other role is signed out, exactly as
+   * requireRole does for a role mismatch. Returns the user or null.
+   */
+  async requireAnyRole(allowedRoles) {
+    let user;
+    try {
+      user = await this.getCurrentUser();
+    } catch (_) {
+      return null; // onUnauthorized already redirected
+    }
+    if (!user || typeof user !== 'object' || !Array.isArray(allowedRoles) || !allowedRoles.includes(user.role)) {
+      ArckAPI.clearSession();
+      window.location.href = 'login.html';
+      return null;
+    }
+    return this.requireRole(user.role);
+  },
+
   redirectToRoleEntryPoint(user) {
     if (user.must_change_password) {
       window.location.href = 'change-password.html';

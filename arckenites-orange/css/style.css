@@ -655,6 +655,12 @@ button, input, select, textarea{ font:inherit; }
 .admin-topbar .brand-mark, .dashboard-topbar .brand-mark{ height:36px; }
 .admin-topbar-user, .dashboard-topbar-user{ display:flex; align-items:center; gap:14px; }
 .admin-topbar-user span, .dashboard-topbar-user span{ font-size:.9rem; color:var(--muted); }
+/* Narrow screens: let the trainer/student welcome top bar wrap instead of clipping its buttons off-screen. */
+@media (max-width:640px){
+  .dashboard-topbar{ flex-wrap:wrap; row-gap:10px; }
+  .dashboard-topbar-user{ flex-wrap:wrap; justify-content:flex-end; gap:8px; max-width:100%; }
+  .dashboard-topbar-user .btn{ padding:8px 12px; font-size:.82rem; }
+}
 .admin-main, .dashboard-main{ width:100%; padding:clamp(20px, 3vw, 40px) clamp(16px, 2.4vw, 36px) 56px; max-width:1440px; margin:0 auto; }
 .admin-main h1, .dashboard-main h1{ font-size:1.8rem; margin-bottom:6px; }
 .admin-main > p, .dashboard-main > p{ color:var(--muted); margin-bottom:34px; }
