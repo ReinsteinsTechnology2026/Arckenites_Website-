@@ -152,5 +152,16 @@ function authEnv(meResult) {
   n++; console.log('ok - welcome layout has an App shortcut to app.html (Settings, App, Job Applications order)');
   const js = fs.readFileSync(path.join(site, 'js/student-dashboard.js'), 'utf8');
   assert(/try \{ wanted = decodeURIComponent/.test(js)); n++; console.log('ok - dashboard hash handler survives a malformed #fragment');
+  const html = fs.readFileSync(path.join(site, 'app.html'), 'utf8');
+  assert(html.includes('css/app-launcher.css?v=2') && html.includes('js/app-launcher.js?v=4') && html.includes('js/app-registry.js?v=1') && html.includes('js/auth.js?v=10'));
+  n++; console.log('ok - app.html asset versions: app-launcher.css v=2, app-launcher.js v=4, registry v=1, auth v=10 (unchanged)');
+  const launcher = fs.readFileSync(path.join(site, 'js/app-launcher.js'), 'utf8');
+  assert(!/app-card|buttonLabel|\.description|\.category/.test(launcher), 'no card/description/button remnants');
+  assert(/createElement\('a'\)/.test(launcher) && /target = '_blank'/.test(launcher) && /rel = 'noopener noreferrer'/.test(launcher) && /isApprovedUrl\(app\.url\)/.test(launcher));
+  assert.equal((launcher.match(/\.innerHTML\s*=/g) || []).length, 1, 'only the avatar helper assigns innerHTML');
+  n++; console.log('ok - launcher renders one native anchor per app (_blank, noopener noreferrer, approved URL re-checked); no description/button remnants');
+  const css = fs.readFileSync(path.join(site, 'css/app-launcher.css'), 'utf8');
+  assert(/\.app-tile-icon\{[^}]*width:80px;[^}]*height:80px/.test(css) && /width:68px;\s*height:68px/.test(css) && /prefers-reduced-motion/.test(css) && /\.app-tile:focus-visible/.test(css));
+  n++; console.log('ok - css: 80px icons (68px mobile), visible focus ring, reduced-motion support');
   console.log(`\n${n} checks passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

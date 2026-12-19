@@ -1,6 +1,42 @@
-/* App launcher page controller (app.html). App cards are built with DOM APIs only (no innerHTML) and link
+/* App launcher page controller (app.html). App tiles are built with DOM APIs only (no innerHTML) and link
    straight to the approved URL from ArckApps. The only innerHTML is the avatar, via the portal's existing
    ArckAPI.avatarHtml helper (the same call the dashboards make). */
+/* Builds the icon tiles. Each app is ONE native anchor (icon + label) that opens the approved URL straight in a
+   new tab. getVisibleApps already filtered the entries (enabled, role, https + approved host); the checks here
+   additionally skip malformed display fields so a bad entry can never break the grid. */
+const APP_ICON_CLASS = /^fa-(brands|solid|regular) fa-[a-z0-9-]+$/;
+function renderAppTiles(grid, apps) {
+  apps.forEach((app) => {
+    if (!app || typeof app.name !== 'string' || !app.name.trim() || !ArckApps.isApprovedUrl(app.url)) return;
+    const link = document.createElement('a');
+    link.className = 'app-tile';
+    link.dataset.appId = app.id;
+    link.href = app.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', `${app.name} (opens in a new tab)`);
+
+    const icon = document.createElement('span');
+    icon.className = 'app-tile-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    if (typeof app.icon === 'string' && APP_ICON_CLASS.test(app.icon)) {
+      const glyph = document.createElement('i');
+      glyph.className = app.icon;
+      icon.appendChild(glyph);
+    } else {
+      icon.textContent = app.name.trim().charAt(0).toUpperCase(); // safe fallback glyph
+    }
+
+    const label = document.createElement('span');
+    label.className = 'app-tile-label';
+    label.textContent = app.name;
+
+    link.append(icon, label);
+    grid.appendChild(link);
+  });
+}
+window.ArckAppLauncher = Object.freeze({ renderAppTiles });
+
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await ArckAuth.requireAnyRole(['student', 'staff']);
   if (!user) return; // helper already redirected
@@ -48,45 +84,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  apps.forEach((app) => {
-    const card = document.createElement('article');
-    card.className = 'app-card';
-    card.setAttribute('aria-labelledby', `app-${app.id}-name`);
-    card.dataset.appId = app.id;
-
-    const logo = document.createElement('div');
-    logo.className = 'app-card-logo';
-    logo.setAttribute('aria-hidden', 'true');
-    const icon = document.createElement('i');
-    icon.className = app.icon;
-    logo.appendChild(icon);
-
-    const category = document.createElement('span');
-    category.className = 'app-card-category';
-    category.textContent = app.category;
-
-    const name = document.createElement('h2');
-    name.id = `app-${app.id}-name`;
-    name.className = 'app-card-name';
-    name.textContent = app.name;
-
-    const desc = document.createElement('p');
-    desc.className = 'app-card-desc';
-    desc.textContent = app.description;
-
-    const link = document.createElement('a');
-    link.className = 'btn btn-accent app-card-link';
-    link.href = app.url; // already validated by getVisibleApps
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.setAttribute('aria-label', `${app.buttonLabel} (opens in a new tab)`);
-    link.appendChild(document.createTextNode(app.buttonLabel + ' '));
-    const ext = document.createElement('i');
-    ext.className = 'fa-solid fa-arrow-up-right-from-square';
-    ext.setAttribute('aria-hidden', 'true');
-    link.appendChild(ext);
-
-    card.append(logo, category, name, desc, link);
-    grid.appendChild(card);
-  });
+  renderAppTiles(grid, apps);
+  if (!grid.children.length) {
+    const empty = document.createElement('div');
+    empty.className = 'admin-panel-empty';
+    empty.textContent = 'No applications are available for your account yet.';
+    grid.appendChild(empty);
+  }
 });
