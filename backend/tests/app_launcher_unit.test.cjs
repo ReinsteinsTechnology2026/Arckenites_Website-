@@ -12,9 +12,19 @@ let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
 const mk = (o = {}) => ({ id: 'x', name: 'X', shortName: 'X', description: 'd', category: 'c', icon: 'fa-x',
   url: 'https://console.aws.amazon.com/', enabled: true, roles: ['student', 'staff'], order: 1, ...o });
 
-t('only AWS is registered and enabled', () => {
-  assert.equal(R.APPS.length, 1);
-  assert.equal(R.APPS.filter((a) => a.enabled).length, 1);
+t('AWS (first) and Pnet (second) are the only registered, enabled apps', () => {
+  assert.equal(R.APPS.length, 2);
+  assert.equal(R.APPS.filter((a) => a.enabled).length, 2);
+  assert.deepEqual(R.APPS.map((a) => a.id), ['aws', 'pnet']);
+  assert(R.APPS[0].order < R.APPS[1].order);
+});
+t('Pnet entry: exact name, destination, roles; reachable only via the single HTTP exception', () => {
+  const p = R.APPS[1];
+  assert.equal(p.id, 'pnet'); assert.equal(p.name, 'Pnet'); assert.equal(p.url, 'http://192.168.1.9/');
+  assert.equal(p.icon, 'fa-solid fa-network-wired'); assert.deepEqual([...p.roles].sort(), ['staff', 'student']);
+  assert.deepEqual([...R.APPROVED_EXACT_HTTP_URLS], ['http://192.168.1.9/']);
+  assert.deepEqual([...R.APPROVED_HOSTS], ['console.aws.amazon.com'], 'HTTPS allow-list unchanged');
+  assert(/unencrypted HTTP/.test(p.description) && /network or VPN/.test(p.description), 'description discloses VPN/HTTP limits');
 });
 t('AWS entry matches the approved specification exactly', () => {
   const a = R.APPS[0];
@@ -30,9 +40,9 @@ t('registry is frozen (cannot be mutated at runtime)', () => {
   assert.throws(() => { R.APPS.push({}); }, TypeError);
   assert.throws(() => { R.APPROVED_HOSTS.push('evil.example'); }, TypeError);
 });
-t('AWS visible to student and staff, not to admin/community/unknown', () => {
-  assert.deepEqual(R.getVisibleApps('student').map((a) => a.id), ['aws']);
-  assert.deepEqual(R.getVisibleApps('staff').map((a) => a.id), ['aws']);
+t('AWS and Pnet visible to student and staff, not to admin/community/unknown', () => {
+  assert.deepEqual(R.getVisibleApps('student').map((a) => a.id), ['aws', 'pnet']);
+  assert.deepEqual(R.getVisibleApps('staff').map((a) => a.id), ['aws', 'pnet']);
   for (const r of ['admin', 'community', 'trainer', '', undefined, null]) assert.deepEqual(R.getVisibleApps(r), [], String(r));
 });
 t('disabled apps are filtered (strictly enabled === true)', () => {
@@ -63,6 +73,21 @@ t('invalid or unapproved destinations are rejected', () => {
   }
   assert.equal(R.isApprovedUrl('https://console.aws.amazon.com/'), true);
   assert.equal(R.isApprovedUrl('https://console.aws.amazon.com/console/home?region=us-east-1'), true);
+});
+t('Pnet exception allows ONLY the exact URL http://192.168.1.9/', () => {
+  assert.equal(R.isApprovedUrl('http://192.168.1.9/'), true);
+  const bad = ['http://192.168.1.9', 'http://192.168.1.9:80/', 'http://192.168.1.9:8080/', 'http://192.168.1.9/x', 'http://192.168.1.9//', 'http://192.168.1.9/?a=1',
+    'http://192.168.1.9/#x', 'http://user@192.168.1.9/', 'http://user:pw@192.168.1.9/', 'https://192.168.1.9/', 'HTTP://192.168.1.9/', ' http://192.168.1.9/',
+    'http://192.168.1.9/ ', 'http://192.168.1.10/', 'http://192.168.1.99/', 'http://192.168.1.0/', 'http://192.168.0.9/', 'http://10.0.0.1/', 'http://172.16.0.1/',
+    'http://127.0.0.1/', 'http://localhost/', 'http://[::1]/', 'http://0.0.0.0/', 'http://192.168.001.009/', 'http://0xC0A80109/', 'http://3232235785/',
+    'http://192.168.1.9.evil.example/', 'http://evil.example@192.168.1.9/', 'http://evil.example/192.168.1.9/', 'http://192.168.1.9@evil.example/',
+    'http://console.aws.amazon.com/', 'http://example.com/', 'ftp://192.168.1.9/', 'javascript:alert(1)', '//192.168.1.9/', '192.168.1.9'];
+  for (const u of bad) {
+    assert.equal(R.isApprovedUrl(u), false, String(u));
+    assert.deepEqual(R.getVisibleApps('student', [mk({ url: u })]), [], String(u));
+  }
+  assert.equal(R.isApprovedUrl('http://192.168.1.9/', ['console.aws.amazon.com']), true, 'exception is independent of the https host list');
+  assert.equal(R.getVisibleApps('student', [mk({ id: 'p', url: 'http://192.168.1.9/' })]).length, 1);
 });
 t('malformed entries never throw', () => {
   assert.deepEqual(R.getVisibleApps('student', [null, undefined, 5, {}, mk({ id: '' }), mk({ id: 7 })]), []);
@@ -153,15 +178,15 @@ function authEnv(meResult) {
   const js = fs.readFileSync(path.join(site, 'js/student-dashboard.js'), 'utf8');
   assert(/try \{ wanted = decodeURIComponent/.test(js)); n++; console.log('ok - dashboard hash handler survives a malformed #fragment');
   const html = fs.readFileSync(path.join(site, 'app.html'), 'utf8');
-  assert(html.includes('css/app-launcher.css?v=2') && html.includes('js/app-launcher.js?v=4') && html.includes('js/app-registry.js?v=1') && html.includes('js/auth.js?v=10'));
-  n++; console.log('ok - app.html asset versions: app-launcher.css v=2, app-launcher.js v=4, registry v=1, auth v=10 (unchanged)');
+  assert(html.includes('css/app-launcher.css?v=3') && html.includes('js/app-launcher.js?v=4') && html.includes('js/app-registry.js?v=2') && html.includes('js/auth.js?v=10') && html.includes('css/style.css?v=25'));
+  n++; console.log('ok - app.html asset versions: app-launcher.css v=3, registry v=2 (modified); app-launcher.js v=4, auth v=10, style v=25 (unchanged)');
   const launcher = fs.readFileSync(path.join(site, 'js/app-launcher.js'), 'utf8');
   assert(!/app-card|buttonLabel|\.description|\.category/.test(launcher), 'no card/description/button remnants');
   assert(/createElement\('a'\)/.test(launcher) && /target = '_blank'/.test(launcher) && /rel = 'noopener noreferrer'/.test(launcher) && /isApprovedUrl\(app\.url\)/.test(launcher));
   assert.equal((launcher.match(/\.innerHTML\s*=/g) || []).length, 1, 'only the avatar helper assigns innerHTML');
   n++; console.log('ok - launcher renders one native anchor per app (_blank, noopener noreferrer, approved URL re-checked); no description/button remnants');
   const css = fs.readFileSync(path.join(site, 'css/app-launcher.css'), 'utf8');
-  assert(/\.app-tile-icon\{[^}]*width:80px;[^}]*height:80px/.test(css) && /width:68px;\s*height:68px/.test(css) && /prefers-reduced-motion/.test(css) && /\.app-tile:focus-visible/.test(css));
+  assert(/\.app-tile\[data-app-id="pnet"\] \.app-tile-icon\{ background:#1F6FEB; color:#FFFFFF;/.test(css) && /\.app-tile-icon\{[^}]*width:80px;[^}]*height:80px/.test(css) && /width:68px;\s*height:68px/.test(css) && /prefers-reduced-motion/.test(css) && /\.app-tile:focus-visible/.test(css));
   n++; console.log('ok - css: 80px icons (68px mobile), visible focus ring, reduced-motion support');
   console.log(`\n${n} checks passed`);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

@@ -13,6 +13,7 @@
   transition:box-shadow .18s ease, transform .18s ease;
 }
 .app-tile[data-app-id="aws"] .app-tile-icon{ background:#232F3E; color:#FF9900; }
+.app-tile[data-app-id="pnet"] .app-tile-icon{ background:#1F6FEB; color:#FFFFFF; }
 .app-tile-label{
   width:100%; font-size:.86rem; font-weight:500; line-height:1.3; color:var(--ink);
   overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;

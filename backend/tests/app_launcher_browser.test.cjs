@@ -41,9 +41,11 @@ class Tab {
     for (const type of ['mousePressed', 'mouseReleased']) await this.send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 }); }
 }
 
+// Pnet is a private LAN address: send ONLY that host to a dead local proxy (connection refused) so the tests never put traffic on the LAN; everything else is direct.
+const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("function FindProxyForURL(u,h){return h==='192.168.1.9'?'PROXY 127.0.0.1:9':'DIRECT';}").toString('base64');
 (async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'akqa-'));
-  const chrome = spawn(chromePath, ['--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${profile}`, '--no-first-run', '--disable-extensions', '--disable-popup-blocking', 'about:blank'], { stdio: 'ignore' });
+  const chrome = spawn(chromePath, ['--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${profile}`, '--no-first-run', '--disable-extensions', '--disable-popup-blocking', `--proxy-pac-url=${PAC}`, 'about:blank'], { stdio: 'ignore' });
   let browserWs;
   try {
     for (let i = 0; i < 60; i++) { try { const v = await (await fetch('http://127.0.0.1:9333/json/version')).json(); browserWs = v.webSocketDebuggerUrl; break; } catch (_) { await sleep(250); } }
@@ -121,11 +123,13 @@ class Tab {
       else { assert(!/Class Schedule|Study Materials|Class Videos/.test(bodyText), 'student nav leaked to trainer'); assert.equal(await tab.ev(`document.querySelector('#trainerLayout [aria-current="page"]').textContent.trim()`), 'App'); }
       ok(`${label}: only ${label} navigation is shown and App is highlighted active (aria-current)`);
 
-      /* --- AWS icon tile --- */
-      const card = await tab.ev(`(()=>{const ts=document.querySelectorAll('.app-tile');const a=ts[0];const ic=a.querySelector('.app-tile-icon'),lb=a.querySelector('.app-tile-label');const ir=ic.getBoundingClientRect(),lr=lb.getBoundingClientRect();const cs=getComputedStyle(ic);return {count:ts.length,tag:a.tagName,label:lb.textContent,href:a.getAttribute('href'),target:a.target,rel:a.rel,aria:a.getAttribute('aria-label'),glyph:ic.querySelector('i').className,iconW:Math.round(ir.width),iconH:Math.round(ir.height),radius:parseFloat(cs.borderTopLeftRadius)>=16,bg:cs.backgroundColor,fg:cs.color,labelBelow:lr.top>=ir.bottom-1,centred:Math.abs((lr.left+lr.right)/2-(ir.left+ir.right)/2)<=2,iframes:document.querySelectorAll('iframe').length,forms:document.querySelectorAll('form,input,textarea').length,leftoverCards:document.querySelectorAll('.app-card,.app-card-link,.app-card-desc').length,buttons:document.querySelectorAll('#appGrid button,#appGridTrainer button,.app-tile .btn').length,gridText:[...document.querySelectorAll('.app-grid')].find(g=>g.getClientRects().length).innerText.replace(/\\s+/g,' ').trim()}})()`);
-      assert.deepEqual(card, { count: 1, tag: 'A', label: 'Amazon Web Services', href: 'https://console.aws.amazon.com/', target: '_blank', rel: 'noopener noreferrer', aria: 'Amazon Web Services (opens in a new tab)',
-        glyph: 'fa-brands fa-aws', iconW: 80, iconH: 80, radius: true, bg: 'rgb(35, 47, 62)', fg: 'rgb(255, 153, 0)', labelBelow: true, centred: true, iframes: 0, forms: 0, leftoverCards: 0, buttons: 0, gridText: 'Amazon Web Services' });
-      ok(`${label}: one AWS icon tile (80px rounded icon, AWS navy/orange), one native <a>, label centred below, aria-label, URL, target=_blank, rel; no card/description/button/iframe/form`);
+      /* --- AWS + Pnet icon tiles --- */
+      const card = await tab.ev(`(()=>{const tile=a=>{const ic=a.querySelector('.app-tile-icon'),lb=a.querySelector('.app-tile-label');const ir=ic.getBoundingClientRect(),lr=lb.getBoundingClientRect();const cs=getComputedStyle(ic);return {id:a.dataset.appId,tag:a.tagName,label:lb.textContent,href:a.getAttribute('href'),target:a.target,rel:a.rel,aria:a.getAttribute('aria-label'),glyph:ic.querySelector('i').className,iconW:Math.round(ir.width),iconH:Math.round(ir.height),radius:parseFloat(cs.borderTopLeftRadius)>=16,bg:cs.backgroundColor,fg:cs.color,labelBelow:lr.top>=ir.bottom-1,centred:Math.abs((lr.left+lr.right)/2-(ir.left+ir.right)/2)<=2,sameRow:Math.abs(a.getBoundingClientRect().top-document.querySelector('.app-tile').getBoundingClientRect().top)<2}};const ts=[...document.querySelectorAll('.app-tile')];return {count:ts.length,tiles:ts.map(tile),iframes:document.querySelectorAll('iframe').length,forms:document.querySelectorAll('form,input,textarea').length,leftoverCards:document.querySelectorAll('.app-card,.app-card-link,.app-card-desc').length,buttons:document.querySelectorAll('#appGrid button,#appGridTrainer button,.app-tile .btn').length,gridText:[...document.querySelectorAll('.app-grid')].find(g=>g.getClientRects().length).innerText.replace(/\\s+/g,' ').trim()}})()`);
+      const common = { tag: 'A', target: '_blank', rel: 'noopener noreferrer', iconW: 80, iconH: 80, radius: true, labelBelow: true, centred: true, sameRow: true };
+      assert.deepEqual(card, { count: 2, iframes: 0, forms: 0, leftoverCards: 0, buttons: 0, gridText: 'Amazon Web Services Pnet', tiles: [
+        { ...common, id: 'aws', label: 'Amazon Web Services', href: 'https://console.aws.amazon.com/', aria: 'Amazon Web Services (opens in a new tab)', glyph: 'fa-brands fa-aws', bg: 'rgb(35, 47, 62)', fg: 'rgb(255, 153, 0)' },
+        { ...common, id: 'pnet', label: 'Pnet', href: 'http://192.168.1.9/', aria: 'Pnet (opens in a new tab)', glyph: 'fa-solid fa-network-wired', bg: 'rgb(31, 111, 235)', fg: 'rgb(255, 255, 255)' }] });
+      ok(`${label}: AWS then Pnet icon tiles side by side (80px rounded icons; AWS navy/orange, Pnet blue/white network symbol), each one native <a> with label below, aria-label, exact URL, target=_blank, rel; no card/description/button/iframe/form`);
       await tab.shot(`${label}-desktop-2-app`);
 
       /* --- future apps: grid wraps, tiles stay uniform, bad entries are skipped (synthetic list; registry untouched) --- */
@@ -139,6 +143,7 @@ class Tab {
             {id:'a6',name:'JS URL',icon:'fa-solid fa-skull',url:'javascript:alert(1)'},
             {id:'a7',name:'',icon:'fa-solid fa-cloud',url:${JSON.stringify(U)}},
             {id:'a8',name:42,icon:'fa-solid fa-cloud',url:${JSON.stringify(U)}},
+            {id:'p1',name:'Wrong LAN host',icon:'fa-solid fa-cube',url:'http://192.168.1.10/'},{id:'p2',name:'Localhost',icon:'fa-solid fa-cube',url:'http://localhost/'},{id:'p3',name:'Pnet port',icon:'fa-solid fa-cube',url:'http://192.168.1.9:8080/'},{id:'p4',name:'Pnet path',icon:'fa-solid fa-cube',url:'http://192.168.1.9/admin'},{id:'p5',name:'Pnet creds',icon:'fa-solid fa-cube',url:'http://user:pw@192.168.1.9/'},{id:'p6',name:'Pnet https',icon:'fa-solid fa-cube',url:'https://192.168.1.9/'},
             null, {id:'a9',name:'Lookalike host',icon:'fa-solid fa-cloud',url:'https://console.aws.amazon.com.evil.example/'}];
           for(let i=0;i<9;i++)apps.push({id:'f'+i,name:'App '+i,icon:'fa-solid fa-cube',url:${JSON.stringify(U)}});
           ArckAppLauncher.renderAppTiles(g,apps);
@@ -155,23 +160,27 @@ class Tab {
       /* --- click opens AWS in a NEW tab; portal stays --- */
       const before = await tab.ev(`JSON.stringify({u:location.href,t:sessionStorage.length})`);
       if (!process.env.SKIP_AWS_NAVIGATION) {
+        for (const app of [{ id: 'aws', name: 'AWS', re: /amazon|aws/, ok: /^https:\/\/(console\.aws\.amazon\.com|signin\.aws\.amazon\.com|[a-z0-9-]+\.console\.aws\.amazon\.com|aws\.amazon\.com)\// },
+                           { id: 'pnet', name: 'Pnet', re: /192\.168\.1\.9/, ok: /^http:\/\/192\.168\.1\.9\/$/ }]) {
+        const tileSel = `.app-tile[data-app-id="${app.id}"]`;
         for (const via of ['mouse click', 'mouse click (label text)', 'keyboard (Tab + Enter)']) {
           const seen = knownIds(); openedTargets.length = 0;
-          if (via.startsWith('mouse click')) await tab.clickEl(via === 'mouse click (label text)' ? '.app-tile-label' : '.app-tile');
+          if (via.startsWith('mouse click')) await tab.clickEl(via === 'mouse click (label text)' ? `${tileSel} .app-tile-label` : tileSel);
           else { await tab.ev(`document.activeElement&&document.activeElement.blur();window.scrollTo(0,0)`);
-            let reached = false; for (let i = 0; i < 40 && !reached; i++) { await tab.key('Tab', 'Tab', 9); reached = await tab.ev(`document.activeElement===document.querySelector('.app-tile')`); }
-            assert(reached, 'AWS link reachable by Tab');
+            let reached = false; for (let i = 0; i < 40 && !reached; i++) { await tab.key('Tab', 'Tab', 9); reached = await tab.ev(`document.activeElement===document.querySelector('${tileSel}')`); }
+            assert(reached, `${app.name} link reachable by Tab`);
             assert.notEqual(await tab.ev(`getComputedStyle(document.activeElement).outlineStyle`), 'none', 'visible focus ring');
-            await tab.shot(`${label}-desktop-3-keyboard-focus`);
+            await tab.shot(`${label}-desktop-3-keyboard-focus-${app.id}`);
             await tab.key('Enter', 'Enter', 13, '\r'); }
-          let opened; for (let i = 0; i < 80 && !opened; i++) { await sleep(150); opened = openedTargets.find((x) => x.type === 'page' && !seen.has(x.targetId) && /amazon|aws/.test(x.url)); }
-          assert(opened, `AWS tab opened via ${via}`);
-          assert(/^https:\/\/(console\.aws\.amazon\.com|signin\.aws\.amazon\.com|[a-z0-9-]+\.console\.aws\.amazon\.com|aws\.amazon\.com)\//.test(opened.url), 'unexpected destination ' + opened.url);
+          let opened; for (let i = 0; i < 80 && !opened; i++) { await sleep(150); opened = openedTargets.find((x) => x.type === 'page' && !seen.has(x.targetId) && app.re.test(x.url)); }
+          assert(opened, `${app.name} tab opened via ${via}`);
+          assert(app.ok.test(opened.url), 'unexpected destination ' + opened.url);
           assert.equal(opened.canAccessOpener, false, 'new tab must not be able to reach the opener');
           assert.equal(await tab.ev(`JSON.stringify({u:location.href,t:sessionStorage.length})`), before, 'portal tab unchanged');
           assert(await tab.ev(`!!ArckAPI.getToken()`), 'portal session preserved');
-          ok(`${label}: ${via} opens ${new URL(opened.url).hostname} in a NEW tab (canAccessOpener=false); portal tab and session unchanged`);
+          ok(`${label}: ${app.name} ${via} opens ${new URL(opened.url).origin}/ in a NEW tab (canAccessOpener=false); portal tab and session unchanged`);
           await closeTarget(opened.targetId); await sleep(300);
+        }
         }
       }
 
@@ -222,7 +231,7 @@ class Tab {
       await tab.ev(`localStorage.setItem('ak_theme','dark')`);
 
       assert.deepEqual(tab.consoleErrors, [], 'console errors: ' + tab.consoleErrors.join(' || ')); ok(`${label}: no console errors or uncaught exceptions on any page visited`);
-      if (tab.netErrors.length) problems.push(`${label}: ${tab.netErrors.length} network-level load errors (e.g. ${tab.netErrors[0]})`);
+      if (tab.netErrors.length) problems.push(`${label}: ${tab.netErrors.length} network-level load errors (unique: ${[...new Set(tab.netErrors)].join(' | ')})`);
       await closeTarget(tab.id);
     }
 
@@ -236,8 +245,8 @@ class Tab {
     const activePanel = (t) => t.ev(`document.querySelector('#studentSidebar .is-active')?.dataset.panel`);
     const panelShown = (p) => `getComputedStyle(document.querySelector('main.admin-main > section[data-panel="${p}"]')).display==='block'`;
     const FULL = ['Dashboard','Class Schedule','Class Videos','Study Materials','Meetings','Interview Schedule','Support','Job Applications','App','Settings'];
-    const awsOk = async (t) => assert.deepEqual(await t.ev(`(()=>{const a=document.querySelector('.app-tile');return [document.querySelectorAll('.app-tile').length,a.href,a.target,a.rel]})()`), [1, 'https://console.aws.amazon.com/', '_blank', 'noopener noreferrer']);
-    const finish = async (t, label) => { assert.deepEqual(t.consoleErrors, [], label + ' console errors: ' + t.consoleErrors.join(' || ')); if (t.netErrors.length) problems.push(`${label}: ${t.netErrors.length} network-level load errors (e.g. ${t.netErrors[0]})`); await closeTarget(t.id); };
+    const awsOk = async (t) => assert.deepEqual(await t.ev(`(()=>{const ts=[...document.querySelectorAll('.app-tile')];return ts.flatMap(a=>[a.href,a.target,a.rel])})()`), ['https://console.aws.amazon.com/', '_blank', 'noopener noreferrer', 'http://192.168.1.9/', '_blank', 'noopener noreferrer']);
+    const finish = async (t, label) => { assert.deepEqual(t.consoleErrors, [], label + ' console errors: ' + t.consoleErrors.join(' || ')); if (t.netErrors.length) problems.push(`${label}: ${t.netErrors.length} network-level load errors (unique: ${[...new Set(t.netErrors)].join(' | ')})`); await closeTarget(t.id); };
 
     /* --- S1: student WITHOUT an assigned program (welcome layout) --- */
     { const t = await newTab(); await t.viewport(1366, 800);
