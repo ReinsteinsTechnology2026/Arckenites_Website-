@@ -67,7 +67,7 @@ class Tab {
     /* ---------- unauthenticated ---------- */
     { const t = await newTab(); await t.goto(`${SITE}/app.html`);
       await t.until(`location.pathname.endsWith('login.html')`);
-      assert.equal(await t.ev(`document.querySelectorAll('.app-card').length`), 0);
+      assert.equal(await t.ev(`document.querySelectorAll('.app-tile').length`), 0);
       ok('unauthenticated /app.html is redirected to login.html and renders no cards'); await closeTarget(t.id); }
 
     const roleRuns = [
@@ -107,7 +107,7 @@ class Tab {
       }
 
       /* --- navigate via the nav entry --- */
-      await tab.clickEl(navSel); await tab.until(`location.pathname.endsWith('/app.html') && document.querySelectorAll('.app-card').length>0`);
+      await tab.clickEl(navSel); await tab.until(`location.pathname.endsWith('/app.html') && document.querySelectorAll('.app-tile').length>0`);
       await sleep(600);
       assert.equal(await tab.ev(`document.title`), 'App | Arckenites');
       const h1 = await tab.ev(`[...document.querySelectorAll('h1')].filter(h=>h.offsetParent).map(h=>h.textContent.trim())`); assert.deepEqual(h1, ['App']);
@@ -121,21 +121,45 @@ class Tab {
       else { assert(!/Class Schedule|Study Materials|Class Videos/.test(bodyText), 'student nav leaked to trainer'); assert.equal(await tab.ev(`document.querySelector('#trainerLayout [aria-current="page"]').textContent.trim()`), 'App'); }
       ok(`${label}: only ${label} navigation is shown and App is highlighted active (aria-current)`);
 
-      /* --- AWS card --- */
-      const card = await tab.ev(`(()=>{const cs=document.querySelectorAll('.app-card');const c=cs[0],a=c.querySelector('a');return {count:cs.length,name:c.querySelector('h2').textContent,cat:c.querySelector('.app-card-category').textContent,desc:c.querySelector('.app-card-desc').textContent,text:a.textContent.trim(),href:a.getAttribute('href'),target:a.target,rel:a.rel,iframes:document.querySelectorAll('iframe').length,forms:document.querySelectorAll('form,input,textarea').length,extIcon:!!a.querySelector('.fa-arrow-up-right-from-square'),label:a.getAttribute('aria-label')}})()`);
-      assert.deepEqual(card, { count: 1, name: 'Amazon Web Services', cat: 'Cloud Computing', desc: 'Access the AWS Management Console for cloud computing, practical labs and cloud resource management.',
-        text: 'Open AWS Console', href: 'https://console.aws.amazon.com/', target: '_blank', rel: 'noopener noreferrer', iframes: 0, forms: 0, extIcon: true, label: 'Open AWS Console (opens in a new tab)' });
-      ok(`${label}: exactly one AWS card, correct text, URL, target=_blank, rel, external icon; no iframe/form/input`);
+      /* --- AWS icon tile --- */
+      const card = await tab.ev(`(()=>{const ts=document.querySelectorAll('.app-tile');const a=ts[0];const ic=a.querySelector('.app-tile-icon'),lb=a.querySelector('.app-tile-label');const ir=ic.getBoundingClientRect(),lr=lb.getBoundingClientRect();const cs=getComputedStyle(ic);return {count:ts.length,tag:a.tagName,label:lb.textContent,href:a.getAttribute('href'),target:a.target,rel:a.rel,aria:a.getAttribute('aria-label'),glyph:ic.querySelector('i').className,iconW:Math.round(ir.width),iconH:Math.round(ir.height),radius:parseFloat(cs.borderTopLeftRadius)>=16,bg:cs.backgroundColor,fg:cs.color,labelBelow:lr.top>=ir.bottom-1,centred:Math.abs((lr.left+lr.right)/2-(ir.left+ir.right)/2)<=2,iframes:document.querySelectorAll('iframe').length,forms:document.querySelectorAll('form,input,textarea').length,leftoverCards:document.querySelectorAll('.app-card,.app-card-link,.app-card-desc').length,buttons:document.querySelectorAll('#appGrid button,#appGridTrainer button,.app-tile .btn').length,gridText:[...document.querySelectorAll('.app-grid')].find(g=>g.getClientRects().length).innerText.replace(/\\s+/g,' ').trim()}})()`);
+      assert.deepEqual(card, { count: 1, tag: 'A', label: 'Amazon Web Services', href: 'https://console.aws.amazon.com/', target: '_blank', rel: 'noopener noreferrer', aria: 'Amazon Web Services (opens in a new tab)',
+        glyph: 'fa-brands fa-aws', iconW: 80, iconH: 80, radius: true, bg: 'rgb(35, 47, 62)', fg: 'rgb(255, 153, 0)', labelBelow: true, centred: true, iframes: 0, forms: 0, leftoverCards: 0, buttons: 0, gridText: 'Amazon Web Services' });
+      ok(`${label}: one AWS icon tile (80px rounded icon, AWS navy/orange), one native <a>, label centred below, aria-label, URL, target=_blank, rel; no card/description/button/iframe/form`);
       await tab.shot(`${label}-desktop-2-app`);
+
+      /* --- future apps: grid wraps, tiles stay uniform, bad entries are skipped (synthetic list; registry untouched) --- */
+      { const U = 'https://console.aws.amazon.com/';
+        const stress = await tab.ev(`(()=>{const g=document.createElement('div');g.className='app-grid';g.id='stressGrid';[...document.querySelectorAll('.app-grid')].find(x=>x.getClientRects().length).parentElement.appendChild(g);
+          const apps=[{id:'a1',name:'Amazon Web Services',icon:'fa-brands fa-aws',url:${JSON.stringify(U)}},
+            {id:'a2',name:'A Remarkably Long Application Name That Should Never Break The Launcher Grid Layout',icon:'fa-solid fa-cloud',url:${JSON.stringify(U)}},
+            {id:'a3',name:'Supercalifragilisticexpialidocious_Unbreakable_Word',icon:'fa-solid fa-flask',url:${JSON.stringify(U)}},
+            {id:'a4',name:'Bad icon class',icon:'fa-solid fa-x" onmouseover="alert(1)',url:${JSON.stringify(U)}},
+            {id:'a5',name:'Evil URL',icon:'fa-solid fa-skull',url:'https://evil.example/'},
+            {id:'a6',name:'JS URL',icon:'fa-solid fa-skull',url:'javascript:alert(1)'},
+            {id:'a7',name:'',icon:'fa-solid fa-cloud',url:${JSON.stringify(U)}},
+            {id:'a8',name:42,icon:'fa-solid fa-cloud',url:${JSON.stringify(U)}},
+            null, {id:'a9',name:'Lookalike host',icon:'fa-solid fa-cloud',url:'https://console.aws.amazon.com.evil.example/'}];
+          for(let i=0;i<9;i++)apps.push({id:'f'+i,name:'App '+i,icon:'fa-solid fa-cube',url:${JSON.stringify(U)}});
+          ArckAppLauncher.renderAppTiles(g,apps);
+          const ts=[...g.querySelectorAll('.app-tile')];const sizes=new Set(ts.map(t=>{const r=t.querySelector('.app-tile-icon').getBoundingClientRect();return r.width+'x'+r.height}));
+          const widths=new Set(ts.map(t=>Math.round(t.getBoundingClientRect().width)));const rows=new Set(ts.map(t=>Math.round(t.getBoundingClientRect().top)));
+          const out={n:ts.length,names:ts.slice(0,4).map(t=>t.dataset.appId),sizes:[...sizes],widths:[...widths],rows:rows.size,over:document.documentElement.scrollWidth-innerWidth,
+            injected:!!g.querySelector('[onmouseover],script'),fallback:ts[3].querySelector('.app-tile-icon').textContent,hasI:!!ts[3].querySelector('i'),
+            clipRight:ts.some(t=>t.getBoundingClientRect().right>innerWidth+0.5),leftAligned:Math.round(ts[0].getBoundingClientRect().left)-Math.round(g.getBoundingClientRect().left)};g.remove();return out})()`);
+        assert.equal(stress.n, 3 + 1 + 9, 'valid tiles only (long names, bad icon -> fallback glyph, 9 filler)'); assert.deepEqual(stress.names, ['a1', 'a2', 'a3', 'a4']);
+        assert.deepEqual(stress.sizes, ['80x80']); assert.deepEqual(stress.widths, [112]); assert(stress.rows >= 2, 'wraps onto several rows');
+        assert(!stress.injected && stress.fallback === 'B' && !stress.hasI, 'malformed icon class cannot inject markup'); assert(stress.over <= 0 && !stress.clipRight, 'no overflow with many/long-named apps'); assert.equal(stress.leftAligned, 0, 'grid is left-aligned');
+        ok(`${label}: many apps wrap in a uniform left-aligned grid; long names clamp; invalid URL/lookalike host/blank name/non-string/null entries and bad icon classes are skipped or neutralised`); }
 
       /* --- click opens AWS in a NEW tab; portal stays --- */
       const before = await tab.ev(`JSON.stringify({u:location.href,t:sessionStorage.length})`);
       if (!process.env.SKIP_AWS_NAVIGATION) {
-        for (const via of ['mouse click', 'keyboard (Tab + Enter)']) {
+        for (const via of ['mouse click', 'mouse click (label text)', 'keyboard (Tab + Enter)']) {
           const seen = knownIds(); openedTargets.length = 0;
-          if (via === 'mouse click') await tab.clickEl('.app-card a');
+          if (via.startsWith('mouse click')) await tab.clickEl(via === 'mouse click (label text)' ? '.app-tile-label' : '.app-tile');
           else { await tab.ev(`document.activeElement&&document.activeElement.blur();window.scrollTo(0,0)`);
-            let reached = false; for (let i = 0; i < 40 && !reached; i++) { await tab.key('Tab', 'Tab', 9); reached = await tab.ev(`document.activeElement===document.querySelector('.app-card a')`); }
+            let reached = false; for (let i = 0; i < 40 && !reached; i++) { await tab.key('Tab', 'Tab', 9); reached = await tab.ev(`document.activeElement===document.querySelector('.app-tile')`); }
             assert(reached, 'AWS link reachable by Tab');
             assert.notEqual(await tab.ev(`getComputedStyle(document.activeElement).outlineStyle`), 'none', 'visible focus ring');
             await tab.shot(`${label}-desktop-3-keyboard-focus`);
@@ -157,7 +181,7 @@ class Tab {
         await tab.until(`location.pathname.endsWith('student-dashboard.html') && getComputedStyle(document.querySelector('main.admin-main > section[data-panel="schedule"]')).display==='block'`);
         assert.equal(await tab.ev(`document.querySelector('#studentSidebar .is-active').dataset.panel`), 'schedule');
         ok('student: sidebar on app.html deep-links back to the chosen dashboard panel (#schedule)');
-        await tab.goto(`${SITE}/app.html`); await tab.until(`document.querySelectorAll('.app-card').length>0`);
+        await tab.goto(`${SITE}/app.html`); await tab.until(`document.querySelectorAll('.app-tile').length>0`);
       } else {
         for (const [href, who] of [['staff-dashboard.html', 'My Batches'], ['staff-availability.html', 'My Availability'], ['staff-support.html', 'Support']]) {
           await tab.goto(`${SITE}/${href}`); await tab.until(`!!document.querySelector('.dashboard-topbar-user a[href="app.html"]')`);
@@ -166,7 +190,7 @@ class Tab {
         ok('trainer: App entry present and page stays authenticated on dashboard, availability and support');
         const ws = await (await fetch(`${SITE}/staff-batch-workspace.html`)).text();
         assert(/<a href="app\.html"[^>]*>[^<]*<i[^>]*><\/i> App<\/a>/.test(ws)); ok('trainer: staff-batch-workspace.html carries the App entry (static check; page needs a batch id to render)');
-        await tab.goto(`${SITE}/app.html`); await tab.until(`document.querySelectorAll('.app-card').length>0`);
+        await tab.goto(`${SITE}/app.html`); await tab.until(`document.querySelectorAll('.app-tile').length>0`);
       }
 
       /* --- cross-role restriction (existing behaviour) --- */
@@ -175,11 +199,11 @@ class Tab {
         await t2.until(`location.pathname.endsWith('login.html')`); ok(`${label}: opening ${other} is still refused and signs out`); await closeTarget(t2.id); }
 
       /* --- responsive + a11y (re-login after the sign-out above is in its own tab; this tab is still logged in) --- */
-      await tab.goto(`${SITE}/app.html`); await tab.until(`document.querySelectorAll('.app-card').length>0`);
+      await tab.goto(`${SITE}/app.html`); await tab.until(`document.querySelectorAll('.app-tile').length>0`);
       for (const [name, w, h, mob] of [['tablet', 820, 1180, true], ['mobile', 390, 844, true], ['desktop', 1366, 800, false]]) {
         await tab.viewport(w, h, mob); await sleep(400);
-        const m = await tab.ev(`(()=>{const c=document.querySelector('.app-card').getBoundingClientRect();return {over:document.documentElement.scrollWidth-innerWidth,l:c.left,r:c.right,w:innerWidth,tgt:document.querySelector('.app-card a').getBoundingClientRect().height}})()`);
-        assert(m.over <= 0, `${name}: horizontal overflow ${m.over}px`); assert(m.l >= 0 && m.r <= m.w + 0.5, `${name}: card outside viewport`); assert(m.tgt >= 36, `${name}: tap target ${m.tgt}px`);
+        const m = await tab.ev(`(()=>{const c=document.querySelector('.app-tile').getBoundingClientRect();return {over:document.documentElement.scrollWidth-innerWidth,l:c.left,r:c.right,w:innerWidth,tgt:c.height,icon:Math.round(document.querySelector('.app-tile-icon').getBoundingClientRect().width)}})()`);
+        assert(m.over <= 0, `${name}: horizontal overflow ${m.over}px`); assert(m.l >= 0 && m.r <= m.w + 0.5, `${name}: tile outside viewport`); assert(m.tgt >= 44, `${name}: tap target ${m.tgt}px`); assert.equal(m.icon, w <= 600 ? 68 : 80, `${name}: icon size`);
         if (name === 'mobile' && R.role === 'student') {
           assert(await tab.ev(`document.getElementById('studentSidebar').getBoundingClientRect().right<=0`), 'sidebar off-screen (off-canvas) on mobile');
           await tab.shot(`${label}-${name}-2-app`);
@@ -189,11 +213,11 @@ class Tab {
           await tab.key('Escape', 'Escape', 27); await sleep(450);
           assert.equal(await tab.ev(`document.getElementById('studentSidebar').classList.contains('is-mobile-open')`), false); ok('student mobile: menu opens, shows active App, closes with Escape');
         } else await tab.shot(`${label}-${name}-2-app`);
-        ok(`${label}: ${name} (${w}px) no horizontal overflow, card within viewport, tap target >= 36px`);
+        ok(`${label}: ${name} (${w}px) no horizontal overflow, tile within viewport, tap target >= 44px, icon 80px desktop/tablet and 68px mobile`);
       }
       await tab.viewport(1366, 800); await tab.ev(`localStorage.setItem('ak_theme','light');document.documentElement.setAttribute('data-theme','light')`); await sleep(300);
       await tab.shot(`${label}-desktop-4-app-light`);
-      const contrast = await tab.ev(`(()=>{const l=c=>{const [r,g,b]=c.match(/\\d+(\\.\\d+)?/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});return .2126*r+.7152*g+.0722*b};const bgOf=e=>{while(e){const c=getComputedStyle(e).backgroundColor;if(c&&!/rgba\\(.*, 0\\)|transparent/.test(c))return c;e=e.parentElement}return 'rgb(255,255,255)'};const f=e=>{const a=l(getComputedStyle(e).color),b=l(bgOf(e));return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};return ['.app-card-name','.app-card-desc','.app-card-category'].map(s=>f(document.querySelector(s)))})()`);
+      const contrast = await tab.ev(`(()=>{const l=c=>{const [r,g,b]=c.match(/\\d+(\\.\\d+)?/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});return .2126*r+.7152*g+.0722*b};const bgOf=e=>{while(e){const c=getComputedStyle(e).backgroundColor;if(c&&!/rgba\\(.*, 0\\)|transparent/.test(c))return c;e=e.parentElement}return 'rgb(255,255,255)'};const f=e=>{const a=l(getComputedStyle(e).color),b=l(bgOf(e));return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};return ['.app-tile-label','.app-tile-icon'].map(s=>f(document.querySelector(s)))})()`);
       assert(contrast.every((c) => c >= 4.5), 'light-theme contrast ' + contrast.map((c) => c.toFixed(2))); ok(`${label}: light theme renders; text contrast ratios ${contrast.map((c) => c.toFixed(1)).join('/')} (>=4.5)`);
       await tab.ev(`localStorage.setItem('ak_theme','dark')`);
 
@@ -207,12 +231,12 @@ class Tab {
     const fresh = async (t, url) => { await t.goto('about:blank'); await t.goto(url); };
     const labels = (t) => t.ev(`[...document.querySelectorAll('#studentSidebar .admin-sidebar-link')].filter(e=>!e.hidden&&getComputedStyle(e).display!=='none').map(e=>e.querySelector('.label').textContent.trim())`);
     const availCalls = (t) => t.ev(`performance.getEntriesByType('resource').filter(r=>/availability/.test(r.name)).map(r=>r.name.split('/api')[1])`);
-    const appPage = async (t) => { await t.goto(`${SITE}/app.html`); await t.until(`document.querySelectorAll('.app-card').length>0`); await sleep(900); };
+    const appPage = async (t) => { await t.goto(`${SITE}/app.html`); await t.until(`document.querySelectorAll('.app-tile').length>0`); await sleep(900); };
     const dashLayout = (t) => t.ev(`({simple:getComputedStyle(document.getElementById('simpleLayout')).display,side:getComputedStyle(document.getElementById('sidebarLayout')).display})`);
     const activePanel = (t) => t.ev(`document.querySelector('#studentSidebar .is-active')?.dataset.panel`);
     const panelShown = (p) => `getComputedStyle(document.querySelector('main.admin-main > section[data-panel="${p}"]')).display==='block'`;
     const FULL = ['Dashboard','Class Schedule','Class Videos','Study Materials','Meetings','Interview Schedule','Support','Job Applications','App','Settings'];
-    const awsOk = async (t) => assert.deepEqual(await t.ev(`(()=>{const a=document.querySelector('.app-card a');return [document.querySelectorAll('.app-card').length,a.href,a.target,a.rel]})()`), [1, 'https://console.aws.amazon.com/', '_blank', 'noopener noreferrer']);
+    const awsOk = async (t) => assert.deepEqual(await t.ev(`(()=>{const a=document.querySelector('.app-tile');return [document.querySelectorAll('.app-tile').length,a.href,a.target,a.rel]})()`), [1, 'https://console.aws.amazon.com/', '_blank', 'noopener noreferrer']);
     const finish = async (t, label) => { assert.deepEqual(t.consoleErrors, [], label + ' console errors: ' + t.consoleErrors.join(' || ')); if (t.netErrors.length) problems.push(`${label}: ${t.netErrors.length} network-level load errors (e.g. ${t.netErrors[0]})`); await closeTarget(t.id); };
 
     /* --- S1: student WITHOUT an assigned program (welcome layout) --- */
@@ -225,7 +249,7 @@ class Tab {
       assert(!/Class Schedule|Study Materials|Class Videos/.test(await t.ev(`document.getElementById('simpleLayout').innerText`)));
       await t.shot('student-welcome-no-program');
       ok('no-program student: welcome layout unchanged (Settings kept), visible "App" shortcut added, no course features exposed');
-      await t.clickEl('#simpleAppBtn'); await t.until(`location.pathname.endsWith('/app.html') && document.querySelectorAll('.app-card').length>0`); await sleep(900);
+      await t.clickEl('#simpleAppBtn'); await t.until(`location.pathname.endsWith('/app.html') && document.querySelectorAll('.app-tile').length>0`); await sleep(900);
       assert.deepEqual(await labels(t), ['Dashboard', 'App', 'Settings']); await awsOk(t);
       assert.deepEqual(await availCalls(t), ['/student/job-applications/availability']);
       ok('no-program student: App page shows only Dashboard / App / Settings, AWS card correct, exactly 1 availability request (Job Applications only)');
@@ -296,7 +320,7 @@ class Tab {
       assert.equal(await t.ev(`document.querySelectorAll('.dashboard-topbar-user > a[href="app.html"]').length`), 1);
       assert.equal(await t.ev(`document.querySelector('.dashboard-topbar-user > a[href="app.html"]').textContent.trim()`), 'App');
       await t.shot('trainer-batch-workspace-with-app');
-      await t.clickEl('.dashboard-topbar-user > a[href="app.html"]'); await t.until(`location.pathname.endsWith('/app.html') && document.querySelectorAll('.app-card').length>0`);
+      await t.clickEl('.dashboard-topbar-user > a[href="app.html"]'); await t.until(`location.pathname.endsWith('/app.html') && document.querySelectorAll('.app-tile').length>0`);
       await awsOk(t); assert(await t.ev(`!!ArckAPI.getToken()`));
       ok('trainer: App entry in the live batch workspace opens the shared launcher; AWS card correct; session intact');
       await t.goto(`${SITE}/staff-batch-workspace.html?id=${FIX.A}`); await t.until(`document.getElementById('workspaceBatchName').textContent.includes('QA Batch A')`);
@@ -312,12 +336,12 @@ class Tab {
     for (const [user, dest, why] of [['qa.student.mustchange', 'change-password.html', 'must change password'], ['qa.student.incomplete', 'complete-profile.html', 'incomplete profile']]) {
       const t = await newTab(); await login(t, user, 'student', dest);
       await t.goto(`${SITE}/app.html`); await t.until(`location.pathname.endsWith('${dest}')`);
-      assert.equal(await t.ev(`document.querySelectorAll('.app-card').length`), 0); assert.equal(await visible(t, '#studentLayout'), false);
+      assert.equal(await t.ev(`document.querySelectorAll('.app-tile').length`), 0); assert.equal(await visible(t, '#studentLayout'), false);
       ok(`student (${why}) is redirected to ${dest}; the App page renders nothing`); await closeTarget(t.id); }
     { const t = await newTab(); await t.goto(`${SITE}/login.html`);
       await t.ev(`sessionStorage.setItem('ak_token','not.a.valid.token');sessionStorage.setItem('ak_user',JSON.stringify({role:'staff',full_name:'x'}))`);
       await t.goto(`${SITE}/app.html`); await t.until(`location.pathname.endsWith('login.html')`);
-      assert.equal(await t.ev(`document.querySelectorAll('.app-card').length`), 0); assert.equal(await t.ev(`sessionStorage.getItem('ak_token')`), null);
+      assert.equal(await t.ev(`document.querySelectorAll('.app-tile').length`), 0); assert.equal(await t.ev(`sessionStorage.getItem('ak_token')`), null);
       ok('forged/expired token with a spoofed stored role is rejected by the server; redirected to login, nothing rendered, token cleared'); await closeTarget(t.id); }
     { const t = await newTab(); await t.goto(`${SITE}/app.html`); await t.until(`location.pathname.endsWith('login.html')`);
       ok('no session: only the login page is shown (verified again with layouts hidden)'); await closeTarget(t.id); }
@@ -342,7 +366,7 @@ class Tab {
           await t.goto(`${SITE}/${page}`); await t.until(`document.querySelectorAll('.dashboard-topbar-user > a[href="app.html"]').length>0`); await sleep(600);
           assert.deepEqual(await clipped(t), [], `${page} @${w}px top bar clipped`); } }
       await t.viewport(390, 844, true); await t.goto(`${SITE}/staff-dashboard.html`); await sleep(1200); await t.shot('trainer-mobile-1-dashboard');
-      await t.goto(`${SITE}/app.html`); await t.until(`document.querySelectorAll('.app-card').length>0`); await sleep(500); await t.shot('trainer-mobile-2-app');
+      await t.goto(`${SITE}/app.html`); await t.until(`document.querySelectorAll('.app-tile').length>0`); await sleep(500); await t.shot('trainer-mobile-2-app');
       ok('trainer: top-bar buttons (incl. App, avatar menu, Logout) are never clipped at 390/360/320px on dashboard, availability, support, batch workspace and App page');
       await finish(t, 'trainer mobile top bar'); }
     { const t = await newTab(); await login(t, 'qa.student.noprog', 'student', 'student-dashboard.html'); await t.until(`getComputedStyle(document.getElementById('simpleLayout')).display==='block'`);
