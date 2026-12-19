@@ -5,6 +5,7 @@
    new tab. getVisibleApps already filtered the entries (enabled, role, https + approved host); the checks here
    additionally skip malformed display fields so a bad entry can never break the grid. */
 const APP_ICON_CLASS = /^fa-(brands|solid|regular) fa-[a-z0-9-]+$/;
+const APP_ICON_SRC = /^assets\/app-icons\/[a-z0-9-]+\.svg$/; // same-origin local SVGs only
 function renderAppTiles(grid, apps) {
   apps.forEach((app) => {
     if (!app || typeof app.name !== 'string' || !app.name.trim() || !ArckApps.isApprovedUrl(app.url)) return;
@@ -19,12 +20,26 @@ function renderAppTiles(grid, apps) {
     const icon = document.createElement('span');
     icon.className = 'app-tile-icon';
     icon.setAttribute('aria-hidden', 'true');
-    if (typeof app.icon === 'string' && APP_ICON_CLASS.test(app.icon)) {
-      const glyph = document.createElement('i');
-      glyph.className = app.icon;
-      icon.appendChild(glyph);
+    const fallbackGlyph = () => {
+      icon.textContent = '';
+      if (typeof app.icon === 'string' && APP_ICON_CLASS.test(app.icon)) {
+        const glyph = document.createElement('i');
+        glyph.className = app.icon;
+        icon.appendChild(glyph);
+      } else {
+        icon.textContent = app.name.trim().charAt(0).toUpperCase(); // safe fallback glyph
+      }
+    };
+    if (typeof app.iconSrc === 'string' && APP_ICON_SRC.test(app.iconSrc)) {
+      const img = document.createElement('img');
+      img.src = app.iconSrc;
+      img.alt = '';
+      img.draggable = false;
+      img.className = 'app-tile-img';
+      img.addEventListener('error', fallbackGlyph, { once: true }); // missing asset: never leave a blank tile
+      icon.appendChild(img);
     } else {
-      icon.textContent = app.name.trim().charAt(0).toUpperCase(); // safe fallback glyph
+      fallbackGlyph();
     }
 
     const label = document.createElement('span');

@@ -14,6 +14,12 @@
 }
 .app-tile[data-app-id="aws"] .app-tile-icon{ background:#232F3E; color:#FF9900; }
 .app-tile[data-app-id="pnet"] .app-tile-icon{ background:#1F6FEB; color:#FFFFFF; }
+.app-tile[data-app-id="drawio"] .app-tile-icon{ background:#F08705; color:#FFFFFF; }
+.app-tile[data-app-id="vscode"] .app-tile-icon{ background:#007ACC; color:#FFFFFF; }
+.app-tile[data-app-id="gcp"] .app-tile-icon{ background:#FFFFFF; color:#4285F4; }
+.app-tile[data-app-id="azure-devops"] .app-tile-icon{ background:#0078D7; color:#FFFFFF; }
+.app-tile[data-app-id="github-codespaces"] .app-tile-icon{ background:#24292F; color:#FFFFFF; }
+.app-tile-img{ width:62%; height:62%; object-fit:contain; pointer-events:none; user-select:none; }
 .app-tile-label{
   width:100%; font-size:.86rem; font-weight:500; line-height:1.3; color:var(--ink);
   overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;

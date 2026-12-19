@@ -41,8 +41,20 @@ class Tab {
     for (const type of ['mousePressed', 'mouseReleased']) await this.send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 }); }
 }
 
-// Pnet is a private LAN address: send ONLY that host to a dead local proxy (connection refused) so the tests never put traffic on the LAN; everything else is direct.
-const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("function FindProxyForURL(u,h){return h==='192.168.1.9'?'PROXY 127.0.0.1:9':'DIRECT';}").toString('base64');
+// ALL external navigation is intercepted: only localhost and the CDNs the portal pages need (Font Awesome, Google Fonts) go direct;
+// every other host (AWS, Pnet 192.168.1.9, Draw.io, VS Code, GCP, Azure DevOps, Codespaces ...) is sent to a dead local proxy
+// (connection refused), so the tests never put traffic on the LAN or reach any external service, and never sign in anywhere.
+const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("function FindProxyForURL(u,h){return (h==='localhost'||h==='127.0.0.1'||/(^|\\.)(cloudflare\\.com|googleapis\\.com|gstatic\\.com|jsdelivr\\.net)$/.test(h))?'DIRECT':'PROXY 127.0.0.1:9';}").toString('base64');
+// Expected registry as rendered (order matters). kind: 'fa' = Font Awesome glyph, 'img' = local SVG.
+const EXP = [
+  { id: 'aws', label: 'Amazon Web Services', href: 'https://console.aws.amazon.com/', kind: 'fa', glyph: 'fa-brands fa-aws', bg: 'rgb(35, 47, 62)' },
+  { id: 'pnet', label: 'Pnet', href: 'http://192.168.1.9/', kind: 'fa', glyph: 'fa-solid fa-network-wired', bg: 'rgb(31, 111, 235)' },
+  { id: 'drawio', label: 'Draw.io', href: 'https://app.diagrams.net/', kind: 'img', src: 'assets/app-icons/drawio.svg', bg: 'rgb(240, 135, 5)' },
+  { id: 'vscode', label: 'VS Code', href: 'https://vscode.dev/', kind: 'img', src: 'assets/app-icons/vscode.svg', bg: 'rgb(0, 122, 204)' },
+  { id: 'gcp', label: 'GCP', href: 'https://console.cloud.google.com/', kind: 'img', src: 'assets/app-icons/gcp.svg', bg: 'rgb(255, 255, 255)' },
+  { id: 'azure-devops', label: 'Azure DevOps', href: 'https://dev.azure.com/', kind: 'img', src: 'assets/app-icons/azure-devops.svg', bg: 'rgb(0, 120, 215)' },
+  { id: 'github-codespaces', label: 'GitHub Codespaces', href: 'https://github.com/codespaces', kind: 'img', src: 'assets/app-icons/github-codespaces.svg', bg: 'rgb(36, 41, 47)' },
+];
 (async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'akqa-'));
   const chrome = spawn(chromePath, ['--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${profile}`, '--no-first-run', '--disable-extensions', '--disable-popup-blocking', `--proxy-pac-url=${PAC}`, 'about:blank'], { stdio: 'ignore' });
@@ -123,13 +135,12 @@ const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("func
       else { assert(!/Class Schedule|Study Materials|Class Videos/.test(bodyText), 'student nav leaked to trainer'); assert.equal(await tab.ev(`document.querySelector('#trainerLayout [aria-current="page"]').textContent.trim()`), 'App'); }
       ok(`${label}: only ${label} navigation is shown and App is highlighted active (aria-current)`);
 
-      /* --- AWS + Pnet icon tiles --- */
-      const card = await tab.ev(`(()=>{const tile=a=>{const ic=a.querySelector('.app-tile-icon'),lb=a.querySelector('.app-tile-label');const ir=ic.getBoundingClientRect(),lr=lb.getBoundingClientRect();const cs=getComputedStyle(ic);return {id:a.dataset.appId,tag:a.tagName,label:lb.textContent,href:a.getAttribute('href'),target:a.target,rel:a.rel,aria:a.getAttribute('aria-label'),glyph:ic.querySelector('i').className,iconW:Math.round(ir.width),iconH:Math.round(ir.height),radius:parseFloat(cs.borderTopLeftRadius)>=16,bg:cs.backgroundColor,fg:cs.color,labelBelow:lr.top>=ir.bottom-1,centred:Math.abs((lr.left+lr.right)/2-(ir.left+ir.right)/2)<=2,sameRow:Math.abs(a.getBoundingClientRect().top-document.querySelector('.app-tile').getBoundingClientRect().top)<2}};const ts=[...document.querySelectorAll('.app-tile')];return {count:ts.length,tiles:ts.map(tile),iframes:document.querySelectorAll('iframe').length,forms:document.querySelectorAll('form,input,textarea').length,leftoverCards:document.querySelectorAll('.app-card,.app-card-link,.app-card-desc').length,buttons:document.querySelectorAll('#appGrid button,#appGridTrainer button,.app-tile .btn').length,gridText:[...document.querySelectorAll('.app-grid')].find(g=>g.getClientRects().length).innerText.replace(/\\s+/g,' ').trim()}})()`);
-      const common = { tag: 'A', target: '_blank', rel: 'noopener noreferrer', iconW: 80, iconH: 80, radius: true, labelBelow: true, centred: true, sameRow: true };
-      assert.deepEqual(card, { count: 2, iframes: 0, forms: 0, leftoverCards: 0, buttons: 0, gridText: 'Amazon Web Services Pnet', tiles: [
-        { ...common, id: 'aws', label: 'Amazon Web Services', href: 'https://console.aws.amazon.com/', aria: 'Amazon Web Services (opens in a new tab)', glyph: 'fa-brands fa-aws', bg: 'rgb(35, 47, 62)', fg: 'rgb(255, 153, 0)' },
-        { ...common, id: 'pnet', label: 'Pnet', href: 'http://192.168.1.9/', aria: 'Pnet (opens in a new tab)', glyph: 'fa-solid fa-network-wired', bg: 'rgb(31, 111, 235)', fg: 'rgb(255, 255, 255)' }] });
-      ok(`${label}: AWS then Pnet icon tiles side by side (80px rounded icons; AWS navy/orange, Pnet blue/white network symbol), each one native <a> with label below, aria-label, exact URL, target=_blank, rel; no card/description/button/iframe/form`);
+      /* --- seven icon tiles, in order --- */
+      const card = await tab.ev(`(()=>{const tile=a=>{const ic=a.querySelector('.app-tile-icon'),lb=a.querySelector('.app-tile-label');const ir=ic.getBoundingClientRect(),lr=lb.getBoundingClientRect();const cs=getComputedStyle(ic);const im=ic.querySelector('img'),gl=ic.querySelector('i');return {id:a.dataset.appId,tag:a.tagName,label:lb.textContent,href:a.getAttribute('href'),target:a.target,rel:a.rel,aria:a.getAttribute('aria-label'),glyph:gl?gl.className:null,src:im?im.getAttribute('src'):null,imgLoaded:im?(im.complete&&im.naturalWidth>0):null,iconW:Math.round(ir.width),iconH:Math.round(ir.height),radius:parseFloat(cs.borderTopLeftRadius)>=16,bg:cs.backgroundColor,labelBelow:lr.top>=ir.bottom-1,centred:Math.abs((lr.left+lr.right)/2-(ir.left+ir.right)/2)<=2}};const ts=[...document.querySelectorAll('.app-tile')];return {count:ts.length,tiles:ts.map(tile),iframes:document.querySelectorAll('iframe').length,forms:document.querySelectorAll('form,input,textarea').length,leftoverCards:document.querySelectorAll('.app-card,.app-card-link,.app-card-desc').length,buttons:document.querySelectorAll('#appGrid button,#appGridTrainer button,.app-tile .btn').length,gridText:[...document.querySelectorAll('.app-grid')].find(g=>g.getClientRects().length).innerText.replace(/\\s+/g,' ').trim()}})()`);
+      assert.deepEqual(card, { count: 7, iframes: 0, forms: 0, leftoverCards: 0, buttons: 0, gridText: EXP.map((e) => e.label).join(' '),
+        tiles: EXP.map((e) => ({ id: e.id, tag: 'A', label: e.label, href: e.href, target: '_blank', rel: 'noopener noreferrer', aria: `${e.label} (opens in a new tab)`,
+          glyph: e.kind === 'fa' ? e.glyph : null, src: e.kind === 'img' ? e.src : null, imgLoaded: e.kind === 'img' ? true : null, iconW: 80, iconH: 80, radius: true, bg: e.bg, labelBelow: true, centred: true })) });
+      ok(`${label}: all 7 tiles in order (AWS, Pnet, Draw.io, VS Code, GCP, Azure DevOps, GitHub Codespaces): 80px rounded icons, brand backgrounds, local SVG icons actually loaded, label centred below, aria-label, exact URL, target=_blank, rel; no card/description/button/iframe/form`);
       await tab.shot(`${label}-desktop-2-app`);
 
       /* --- future apps: grid wraps, tiles stay uniform, bad entries are skipped (synthetic list; registry untouched) --- */
@@ -143,42 +154,45 @@ const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("func
             {id:'a6',name:'JS URL',icon:'fa-solid fa-skull',url:'javascript:alert(1)'},
             {id:'a7',name:'',icon:'fa-solid fa-cloud',url:${JSON.stringify(U)}},
             {id:'a8',name:42,icon:'fa-solid fa-cloud',url:${JSON.stringify(U)}},
-            {id:'p1',name:'Wrong LAN host',icon:'fa-solid fa-cube',url:'http://192.168.1.10/'},{id:'p2',name:'Localhost',icon:'fa-solid fa-cube',url:'http://localhost/'},{id:'p3',name:'Pnet port',icon:'fa-solid fa-cube',url:'http://192.168.1.9:8080/'},{id:'p4',name:'Pnet path',icon:'fa-solid fa-cube',url:'http://192.168.1.9/admin'},{id:'p5',name:'Pnet creds',icon:'fa-solid fa-cube',url:'http://user:pw@192.168.1.9/'},{id:'p6',name:'Pnet https',icon:'fa-solid fa-cube',url:'https://192.168.1.9/'},
+            {id:'s1',name:'Bad src',icon:'fa-solid fa-cube',iconSrc:'https://evil.example/x.svg',url:${JSON.stringify(U)}},{id:'s2',name:'Traversal',icon:'fa-solid fa-cube',iconSrc:'assets/app-icons/../../x.svg',url:${JSON.stringify(U)}},{id:'s3',name:'Js src',icon:'fa-solid fa-cube',iconSrc:'javascript:alert(1)',url:${JSON.stringify(U)}},{id:'s4',name:'Svg data',icon:'fa-solid fa-cube',iconSrc:'data:image/svg+xml,<svg onload=alert(1)>',url:${JSON.stringify(U)}},{id:'p1',name:'Wrong LAN host',icon:'fa-solid fa-cube',url:'http://192.168.1.10/'},{id:'p2',name:'Localhost',icon:'fa-solid fa-cube',url:'http://localhost/'},{id:'p3',name:'Pnet port',icon:'fa-solid fa-cube',url:'http://192.168.1.9:8080/'},{id:'p4',name:'Pnet path',icon:'fa-solid fa-cube',url:'http://192.168.1.9/admin'},{id:'p5',name:'Pnet creds',icon:'fa-solid fa-cube',url:'http://user:pw@192.168.1.9/'},{id:'p6',name:'Pnet https',icon:'fa-solid fa-cube',url:'https://192.168.1.9/'},
             null, {id:'a9',name:'Lookalike host',icon:'fa-solid fa-cloud',url:'https://console.aws.amazon.com.evil.example/'}];
           for(let i=0;i<9;i++)apps.push({id:'f'+i,name:'App '+i,icon:'fa-solid fa-cube',url:${JSON.stringify(U)}});
           ArckAppLauncher.renderAppTiles(g,apps);
           const ts=[...g.querySelectorAll('.app-tile')];const sizes=new Set(ts.map(t=>{const r=t.querySelector('.app-tile-icon').getBoundingClientRect();return r.width+'x'+r.height}));
           const widths=new Set(ts.map(t=>Math.round(t.getBoundingClientRect().width)));const rows=new Set(ts.map(t=>Math.round(t.getBoundingClientRect().top)));
           const out={n:ts.length,names:ts.slice(0,4).map(t=>t.dataset.appId),sizes:[...sizes],widths:[...widths],rows:rows.size,over:document.documentElement.scrollWidth-innerWidth,
-            injected:!!g.querySelector('[onmouseover],script'),fallback:ts[3].querySelector('.app-tile-icon').textContent,hasI:!!ts[3].querySelector('i'),
+            injected:!!g.querySelector('[onmouseover],script'),badImgs:[...g.querySelectorAll('img')].filter(i=>!/^assets\\/app-icons\\/[a-z0-9-]+\\.svg$/.test(i.getAttribute('src'))).length,fallback:ts[3].querySelector('.app-tile-icon').textContent,hasI:!!ts[3].querySelector('i'),
             clipRight:ts.some(t=>t.getBoundingClientRect().right>innerWidth+0.5),leftAligned:Math.round(ts[0].getBoundingClientRect().left)-Math.round(g.getBoundingClientRect().left)};g.remove();return out})()`);
-        assert.equal(stress.n, 3 + 1 + 9, 'valid tiles only (long names, bad icon -> fallback glyph, 9 filler)'); assert.deepEqual(stress.names, ['a1', 'a2', 'a3', 'a4']);
-        assert.deepEqual(stress.sizes, ['80x80']); assert.deepEqual(stress.widths, [112]); assert(stress.rows >= 2, 'wraps onto several rows');
+        assert.equal(stress.n, 3 + 1 + 4 + 9, 'valid tiles only (long names, bad icon -> fallback glyph, 9 filler)'); assert.deepEqual(stress.names, ['a1', 'a2', 'a3', 'a4']);
+        assert.deepEqual(stress.sizes, ['80x80']); assert.deepEqual(stress.widths, [112]); assert(stress.rows >= 2, 'wraps onto several rows'); assert.equal(stress.badImgs, 0, 'only same-origin assets/app-icons/*.svg may become <img>');
         assert(!stress.injected && stress.fallback === 'B' && !stress.hasI, 'malformed icon class cannot inject markup'); assert(stress.over <= 0 && !stress.clipRight, 'no overflow with many/long-named apps'); assert.equal(stress.leftAligned, 0, 'grid is left-aligned');
         ok(`${label}: many apps wrap in a uniform left-aligned grid; long names clamp; invalid URL/lookalike host/blank name/non-string/null entries and bad icon classes are skipped or neutralised`); }
+
+        const miss = await tab.ev(`(async()=>{const g=document.createElement('div');g.className='app-grid';[...document.querySelectorAll('.app-grid')].find(x=>x.getClientRects().length).parentElement.appendChild(g);ArckAppLauncher.renderAppTiles(g,[{id:'m1',name:'Missing icon',icon:'fa-solid fa-cube',iconSrc:'assets/app-icons/does-not-exist.svg',url:"https://console.aws.amazon.com/"}]);await new Promise(r=>setTimeout(r,1500));const ic=g.querySelector('.app-tile-icon');const out={img:!!ic.querySelector('img'),glyph:!!ic.querySelector('i.fa-cube')};g.remove();return out})()`);
+        assert.deepEqual(miss, { img: false, glyph: true }, 'a missing icon asset falls back to the glyph (never a blank tile)');
+        ok(`${label}: a missing icon asset falls back to the Font Awesome glyph`);
 
       /* --- click opens AWS in a NEW tab; portal stays --- */
       const before = await tab.ev(`JSON.stringify({u:location.href,t:sessionStorage.length})`);
       if (!process.env.SKIP_AWS_NAVIGATION) {
-        for (const app of [{ id: 'aws', name: 'AWS', re: /amazon|aws/, ok: /^https:\/\/(console\.aws\.amazon\.com|signin\.aws\.amazon\.com|[a-z0-9-]+\.console\.aws\.amazon\.com|aws\.amazon\.com)\// },
-                           { id: 'pnet', name: 'Pnet', re: /192\.168\.1\.9/, ok: /^http:\/\/192\.168\.1\.9\/$/ }]) {
+        for (const app of EXP.map((e) => ({ id: e.id, name: e.label, href: e.href }))) {
         const tileSel = `.app-tile[data-app-id="${app.id}"]`;
         for (const via of ['mouse click', 'mouse click (label text)', 'keyboard (Tab + Enter)']) {
           const seen = knownIds(); openedTargets.length = 0;
           if (via.startsWith('mouse click')) await tab.clickEl(via === 'mouse click (label text)' ? `${tileSel} .app-tile-label` : tileSel);
           else { await tab.ev(`document.activeElement&&document.activeElement.blur();window.scrollTo(0,0)`);
-            let reached = false; for (let i = 0; i < 40 && !reached; i++) { await tab.key('Tab', 'Tab', 9); reached = await tab.ev(`document.activeElement===document.querySelector('${tileSel}')`); }
+            let reached = false; for (let i = 0; i < 80 && !reached; i++) { await tab.key('Tab', 'Tab', 9); reached = await tab.ev(`document.activeElement===document.querySelector('${tileSel}')`); }
             assert(reached, `${app.name} link reachable by Tab`);
             assert.notEqual(await tab.ev(`getComputedStyle(document.activeElement).outlineStyle`), 'none', 'visible focus ring');
             await tab.shot(`${label}-desktop-3-keyboard-focus-${app.id}`);
             await tab.key('Enter', 'Enter', 13, '\r'); }
-          let opened; for (let i = 0; i < 80 && !opened; i++) { await sleep(150); opened = openedTargets.find((x) => x.type === 'page' && !seen.has(x.targetId) && app.re.test(x.url)); }
+          let opened; for (let i = 0; i < 80 && !opened; i++) { await sleep(150); opened = openedTargets.find((x) => x.type === 'page' && !seen.has(x.targetId) && x.url === app.href); }
           assert(opened, `${app.name} tab opened via ${via}`);
-          assert(app.ok.test(opened.url), 'unexpected destination ' + opened.url);
+          assert.equal(opened.url, app.href, 'unexpected destination');
           assert.equal(opened.canAccessOpener, false, 'new tab must not be able to reach the opener');
           assert.equal(await tab.ev(`JSON.stringify({u:location.href,t:sessionStorage.length})`), before, 'portal tab unchanged');
           assert(await tab.ev(`!!ArckAPI.getToken()`), 'portal session preserved');
-          ok(`${label}: ${app.name} ${via} opens ${new URL(opened.url).origin}/ in a NEW tab (canAccessOpener=false); portal tab and session unchanged`);
+          ok(`${label}: ${app.name} ${via} opens ${opened.url} in a NEW tab (canAccessOpener=false); portal tab and session unchanged`);
           await closeTarget(opened.targetId); await sleep(300);
         }
         }
@@ -209,10 +223,13 @@ const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("func
 
       /* --- responsive + a11y (re-login after the sign-out above is in its own tab; this tab is still logged in) --- */
       await tab.goto(`${SITE}/app.html`); await tab.until(`document.querySelectorAll('.app-tile').length>0`);
-      for (const [name, w, h, mob] of [['tablet', 820, 1180, true], ['mobile', 390, 844, true], ['desktop', 1366, 800, false]]) {
+      for (const [name, w, h, mob] of [['wide', 1920, 1080, false], ['desktop', 1366, 800, false], ['tablet-1024', 1024, 768, true], ['tablet', 768, 1024, true], ['mobile-430', 430, 932, true], ['mobile', 390, 844, true], ['mobile-360', 360, 800, true], ['mobile-320', 320, 640, true]]) {
         await tab.viewport(w, h, mob); await sleep(400);
-        const m = await tab.ev(`(()=>{const c=document.querySelector('.app-tile').getBoundingClientRect();return {over:document.documentElement.scrollWidth-innerWidth,l:c.left,r:c.right,w:innerWidth,tgt:c.height,icon:Math.round(document.querySelector('.app-tile-icon').getBoundingClientRect().width)}})()`);
-        assert(m.over <= 0, `${name}: horizontal overflow ${m.over}px`); assert(m.l >= 0 && m.r <= m.w + 0.5, `${name}: tile outside viewport`); assert(m.tgt >= 44, `${name}: tap target ${m.tgt}px`); assert.equal(m.icon, w <= 600 ? 68 : 80, `${name}: icon size`);
+        const m = await tab.ev(`(()=>{const ts=[...document.querySelectorAll('.app-tile')];const rs=ts.map(t=>t.getBoundingClientRect());return {n:ts.length,over:document.documentElement.scrollWidth-innerWidth,w:innerWidth,minL:Math.min(...rs.map(r=>r.left)),maxR:Math.max(...rs.map(r=>r.right)),minH:Math.min(...rs.map(r=>r.height)),minW:Math.min(...rs.map(r=>r.width)),icons:[...new Set(ts.map(t=>Math.round(t.querySelector('.app-tile-icon').getBoundingClientRect().width)))],clipped:ts.filter(t=>{const l=t.querySelector('.app-tile-label');return l.scrollHeight>l.clientHeight+1||l.scrollWidth>l.clientWidth+1}).map(t=>t.dataset.appId),lines:Math.max(...ts.map(t=>{const l=t.querySelector('.app-tile-label');return Math.round(l.getBoundingClientRect().height/parseFloat(getComputedStyle(l).lineHeight))})),rows:new Set(rs.map(r=>Math.round(r.top))).size}})()`);
+        assert.equal(m.n, 7, `${name}: 7 tiles`); assert(m.over <= 0, `${name}: horizontal overflow ${m.over}px`); assert(m.minL >= 0 && m.maxR <= m.w + 0.5, `${name}: tile outside viewport`);
+        assert(m.minH >= 44 && m.minW >= 44, `${name}: tap target ${m.minW}x${m.minH}px`); assert.deepEqual(m.icons, [w <= 600 ? 68 : 80], `${name}: uniform icon size`);
+        assert.deepEqual(m.clipped, [], `${name}: clipped labels`); assert(m.lines <= 2, `${name}: label lines ${m.lines}`);
+        if (w <= 430) assert(m.rows >= 2, `${name}: tiles wrap onto several rows`);
         if (name === 'mobile' && R.role === 'student') {
           assert(await tab.ev(`document.getElementById('studentSidebar').getBoundingClientRect().right<=0`), 'sidebar off-screen (off-canvas) on mobile');
           await tab.shot(`${label}-${name}-2-app`);
@@ -222,7 +239,7 @@ const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("func
           await tab.key('Escape', 'Escape', 27); await sleep(450);
           assert.equal(await tab.ev(`document.getElementById('studentSidebar').classList.contains('is-mobile-open')`), false); ok('student mobile: menu opens, shows active App, closes with Escape');
         } else await tab.shot(`${label}-${name}-2-app`);
-        ok(`${label}: ${name} (${w}px) no horizontal overflow, tile within viewport, tap target >= 44px, icon 80px desktop/tablet and 68px mobile`);
+        ok(`${label}: ${name} (${w}px) 7 tiles, no horizontal overflow, tiles within viewport, tap targets >= 44px, uniform icon size (80px, 68px at <=600px), no clipped labels (<=2 lines), wraps on narrow screens`);
       }
       await tab.viewport(1366, 800); await tab.ev(`localStorage.setItem('ak_theme','light');document.documentElement.setAttribute('data-theme','light')`); await sleep(300);
       await tab.shot(`${label}-desktop-4-app-light`);
@@ -245,7 +262,7 @@ const PAC = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from("func
     const activePanel = (t) => t.ev(`document.querySelector('#studentSidebar .is-active')?.dataset.panel`);
     const panelShown = (p) => `getComputedStyle(document.querySelector('main.admin-main > section[data-panel="${p}"]')).display==='block'`;
     const FULL = ['Dashboard','Class Schedule','Class Videos','Study Materials','Meetings','Interview Schedule','Support','Job Applications','App','Settings'];
-    const awsOk = async (t) => assert.deepEqual(await t.ev(`(()=>{const ts=[...document.querySelectorAll('.app-tile')];return ts.flatMap(a=>[a.href,a.target,a.rel])})()`), ['https://console.aws.amazon.com/', '_blank', 'noopener noreferrer', 'http://192.168.1.9/', '_blank', 'noopener noreferrer']);
+    const awsOk = async (t) => assert.deepEqual(await t.ev(`(()=>[...document.querySelectorAll('.app-tile')].flatMap(a=>[a.href,a.target,a.rel]))()`), EXP.flatMap((e) => [e.href, '_blank', 'noopener noreferrer']));
     const finish = async (t, label) => { assert.deepEqual(t.consoleErrors, [], label + ' console errors: ' + t.consoleErrors.join(' || ')); if (t.netErrors.length) problems.push(`${label}: ${t.netErrors.length} network-level load errors (unique: ${[...new Set(t.netErrors)].join(' | ')})`); await closeTarget(t.id); };
 
     /* --- S1: student WITHOUT an assigned program (welcome layout) --- */

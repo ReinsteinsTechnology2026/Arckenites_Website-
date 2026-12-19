@@ -12,11 +12,46 @@ let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
 const mk = (o = {}) => ({ id: 'x', name: 'X', shortName: 'X', description: 'd', category: 'c', icon: 'fa-x',
   url: 'https://console.aws.amazon.com/', enabled: true, roles: ['student', 'staff'], order: 1, ...o });
 
-t('AWS (first) and Pnet (second) are the only registered, enabled apps', () => {
-  assert.equal(R.APPS.length, 2);
-  assert.equal(R.APPS.filter((a) => a.enabled).length, 2);
-  assert.deepEqual(R.APPS.map((a) => a.id), ['aws', 'pnet']);
-  assert(R.APPS[0].order < R.APPS[1].order);
+const EXPECTED = [
+  ['aws', 'Amazon Web Services', 'https://console.aws.amazon.com/', 10],
+  ['pnet', 'Pnet', 'http://192.168.1.9/', 20],
+  ['drawio', 'Draw.io', 'https://app.diagrams.net/', 30],
+  ['vscode', 'VS Code', 'https://vscode.dev/', 40],
+  ['gcp', 'GCP', 'https://console.cloud.google.com/', 50],
+  ['azure-devops', 'Azure DevOps', 'https://dev.azure.com/', 60],
+  ['github-codespaces', 'GitHub Codespaces', 'https://github.com/codespaces', 70],
+];
+t('exactly seven enabled apps, in the approved order, with exact names, destinations and order values', () => {
+  assert.equal(R.APPS.length, 7);
+  assert.equal(R.APPS.filter((a) => a.enabled).length, 7);
+  assert.deepEqual(R.APPS.map((a) => [a.id, a.name, a.url, a.order]), EXPECTED);
+  for (let i = 1; i < R.APPS.length; i++) assert(R.APPS[i - 1].order < R.APPS[i].order);
+  assert.equal(new Set(R.APPS.map((a) => a.id)).size, 7);
+});
+t('every app is for students and trainers, has a local SVG icon (strict path) and a Font Awesome fallback', () => {
+  for (const a of R.APPS) {
+    assert.deepEqual([...a.roles].sort(), ['staff', 'student'], a.id);
+    assert(/^fa-(brands|solid) fa-[a-z0-9-]+$/.test(a.icon), a.id + ' fallback icon');
+    if (a.id !== 'aws' && a.id !== 'pnet') {
+      assert(/^assets\/app-icons\/[a-z0-9-]+\.svg$/.test(a.iconSrc), a.id + ' iconSrc');
+      assert(fs.existsSync(path.join(site, a.iconSrc)), a.id + ' icon file exists');
+      const svg = fs.readFileSync(path.join(site, a.iconSrc), 'utf8');
+      assert(!/<script|on[a-z]+\s*=|href\s*=|xlink|<image|<foreignObject|https?:/i.test(svg.replace('http://www.w3.org/2000/svg', '')), a.id + ' svg is static and self-contained');
+    }
+  }
+});
+t('Visual Studio is NOT registered (needs a real remote lab endpoint); a disabled entry can never launch', () => {
+  assert(!R.APPS.some((a) => /visual\s*studio|visualstudio|devenv/i.test(a.id + a.name + a.url + (a.description || ''))));
+  assert.deepEqual(R.getVisibleApps('student', [mk({ id: 'visualstudio', name: 'Visual Studio', enabled: false, url: 'https://visualstudio.microsoft.com/downloads/' })]), []);
+  assert.equal(R.isApprovedUrl('https://visualstudio.microsoft.com/downloads/'), false);
+  for (const u of ['vscode://file/c:/x', 'vscode://vscode.git/clone?url=https://evil.example/r.git', 'ms-vscode://x', 'visualstudio://x']) assert.equal(R.isApprovedUrl(u), false, u);
+});
+t('documentation: VS Code web limits, Codespaces auth/limits/charges, Pnet HTTP are recorded', () => {
+  const by = Object.fromEntries(R.APPS.map((a) => [a.id, a]));
+  assert(/cannot run a local terminal, compile, execute or debug/.test(by.vscode.description));
+  assert(/GitHub sign-in; GitHub usage limits and possible charges apply/.test(by['github-codespaces'].description));
+  const src = fs.readFileSync(path.join(site, 'js/app-registry.js'), 'utf8');
+  assert(/vscode:\/\/ handler/.test(src) && /intentionally NOT registered/.test(src) && /never creates Codespaces|never\s+creates Codespaces/.test(src.replace(/\s+/g, ' ')));
 });
 t('Pnet entry: exact name, destination, roles; reachable only via the single HTTP exception', () => {
   const p = R.APPS[1];
@@ -40,9 +75,10 @@ t('registry is frozen (cannot be mutated at runtime)', () => {
   assert.throws(() => { R.APPS.push({}); }, TypeError);
   assert.throws(() => { R.APPROVED_HOSTS.push('evil.example'); }, TypeError);
 });
-t('AWS and Pnet visible to student and staff, not to admin/community/unknown', () => {
-  assert.deepEqual(R.getVisibleApps('student').map((a) => a.id), ['aws', 'pnet']);
-  assert.deepEqual(R.getVisibleApps('staff').map((a) => a.id), ['aws', 'pnet']);
+t('All seven apps visible to student and staff, not to admin/community/unknown', () => {
+  const ids = EXPECTED.map((e) => e[0]);
+  assert.deepEqual(R.getVisibleApps('student').map((a) => a.id), ids);
+  assert.deepEqual(R.getVisibleApps('staff').map((a) => a.id), ids);
   for (const r of ['admin', 'community', 'trainer', '', undefined, null]) assert.deepEqual(R.getVisibleApps(r), [], String(r));
 });
 t('disabled apps are filtered (strictly enabled === true)', () => {
@@ -88,6 +124,25 @@ t('Pnet exception allows ONLY the exact URL http://192.168.1.9/', () => {
   }
   assert.equal(R.isApprovedUrl('http://192.168.1.9/', ['console.aws.amazon.com']), true, 'exception is independent of the https host list');
   assert.equal(R.getVisibleApps('student', [mk({ id: 'p', url: 'http://192.168.1.9/' })]).length, 1);
+});
+t('new HTTPS apps: only the exact approved URLs pass; every other path/query/fragment/port/host is rejected', () => {
+  for (const u of ['https://app.diagrams.net/', 'https://vscode.dev/', 'https://console.cloud.google.com/', 'https://dev.azure.com/', 'https://github.com/codespaces']) {
+    assert.equal(R.isApprovedUrl(u), true, u);
+    assert.equal(R.getVisibleApps('student', [mk({ url: u })]).length, 1, u);
+  }
+  const bad = ['https://github.com/', 'https://github.com/codespaces/', 'https://github.com/codespaces?x=1', 'https://github.com/codespaces#a', 'https://github.com/ReinsteinsTechnology2026',
+    'https://github.com/login', 'https://gist.github.com/codespaces', 'https://app.diagrams.net', 'https://app.diagrams.net/?lightbox=1', 'https://app.diagrams.net:8443/', 'https://app.diagrams.net/x',
+    'http://app.diagrams.net/', 'https://www.diagrams.net/', 'https://vscode.dev', 'https://vscode.dev/?vscode-lang=fr', 'https://vscode.dev/#/x', 'https://vscode.dev.evil.example/', 'https://evil.example/vscode.dev/',
+    'https://user@vscode.dev/', 'https://user:pw@vscode.dev/', 'https://vscode.dev@evil.example/', 'https://insiders.vscode.dev/', 'https://console.cloud.google.com', 'https://console.cloud.google.com/home',
+    'https://cloud.google.com/', 'https://accounts.google.com/', 'https://dev.azure.com', 'https://dev.azure.com/org', 'https://dev.azure.com:443/', 'https://portal.azure.com/', 'https://visualstudio.microsoft.com/downloads/',
+    'HTTPS://VSCODE.DEV/', 'https://vscode.dev/ ', ' https://vscode.dev/', 'javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'file:///C:/Windows/System32/cmd.exe', 'ftp://vscode.dev/',
+    'vscode://file/x', 'blob:https://vscode.dev/x', 'about:blank', '//vscode.dev/', 'vscode.dev'];
+  for (const u of bad) { assert.equal(R.isApprovedUrl(u), false, u); assert.deepEqual(R.getVisibleApps('student', [mk({ url: u })]), [], u); }
+  assert.deepEqual([...R.APPROVED_HOSTS], ['console.aws.amazon.com'], 'AWS HTTPS rule unchanged (no new broad hosts)');
+  assert.deepEqual([...R.APPROVED_EXACT_HTTP_URLS], ['http://192.168.1.9/'], 'Pnet exception unchanged');
+  assert.equal(R.isApprovedUrl('https://console.aws.amazon.com/console/home?region=us-east-1'), true, 'AWS path rule preserved');
+  assert.equal(R.isApprovedUrl('http://192.168.1.10/'), false);
+  assert.throws(() => { R.APPROVED_EXACT_HTTPS_URLS.push('https://evil.example/'); }, TypeError);
 });
 t('malformed entries never throw', () => {
   assert.deepEqual(R.getVisibleApps('student', [null, undefined, 5, {}, mk({ id: '' }), mk({ id: 7 })]), []);
@@ -178,8 +233,8 @@ function authEnv(meResult) {
   const js = fs.readFileSync(path.join(site, 'js/student-dashboard.js'), 'utf8');
   assert(/try \{ wanted = decodeURIComponent/.test(js)); n++; console.log('ok - dashboard hash handler survives a malformed #fragment');
   const html = fs.readFileSync(path.join(site, 'app.html'), 'utf8');
-  assert(html.includes('css/app-launcher.css?v=3') && html.includes('js/app-launcher.js?v=4') && html.includes('js/app-registry.js?v=2') && html.includes('js/auth.js?v=10') && html.includes('css/style.css?v=25'));
-  n++; console.log('ok - app.html asset versions: app-launcher.css v=3, registry v=2 (modified); app-launcher.js v=4, auth v=10, style v=25 (unchanged)');
+  assert(html.includes('css/app-launcher.css?v=4') && html.includes('js/app-launcher.js?v=5') && html.includes('js/app-registry.js?v=3') && html.includes('js/auth.js?v=10') && html.includes('css/style.css?v=25'));
+  n++; console.log('ok - app.html asset versions: app-launcher.css v=4, js v=5, registry v=3 (modified); auth v=10, style v=25 (unchanged)');
   const launcher = fs.readFileSync(path.join(site, 'js/app-launcher.js'), 'utf8');
   assert(!/app-card|buttonLabel|\.description|\.category/.test(launcher), 'no card/description/button remnants');
   assert(/createElement\('a'\)/.test(launcher) && /target = '_blank'/.test(launcher) && /rel = 'noopener noreferrer'/.test(launcher) && /isApprovedUrl\(app\.url\)/.test(launcher));
